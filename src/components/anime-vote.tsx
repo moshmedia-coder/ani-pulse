@@ -11,10 +11,9 @@ export function AnimeVote() {
     animeDiscoveryQuery({
       sort: "POPULARITY_DESC",
       status: "RELEASING",
-      perPage: 4,
     }),
   );
-  const candidates = (candidatesQuery.data?.media ?? []).flatMap((anime) => {
+  const candidates = (candidatesQuery.data?.media ?? []).slice(0, 4).flatMap((anime) => {
     const title = animeTitle(anime).trim();
     const image = anime.coverImage.extraLarge;
     if (!title || !image || !Number.isSafeInteger(anime.id) || anime.id <= 0) return [];

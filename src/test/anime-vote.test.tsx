@@ -37,7 +37,7 @@ function pageResponse(media: AniListMedia[]) {
             currentPage: 1,
             lastPage: 1,
             hasNextPage: false,
-            perPage: 4,
+            perPage: 12,
           },
         },
       },
@@ -74,7 +74,7 @@ describe("Anime vote", () => {
       expect(request.variables).toMatchObject({
         status: "RELEASING",
         sort: "POPULARITY_DESC",
-        perPage: 4,
+        perPage: 12,
       });
       return pageResponse([
         candidate(),

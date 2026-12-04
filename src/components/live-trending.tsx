@@ -1,10 +1,13 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, Play, Star, Subtitles } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { animeTitle, trendingQuery } from "@/lib/anilist";
 
 export function LiveTrending() {
   const { data, isError, isFetching, isPending } = useQuery(trendingQuery());
+  const [expanded, setExpanded] = useState(false);
 
   if (isError && !data) {
     return (
@@ -30,7 +33,7 @@ export function LiveTrending() {
           </h2>
           <span className="live-badge" role="status" aria-live="polite">
             <span className="status-dot" />
-            TRENDING · AniList
+            TRENDING · Anipulse
           </span>
         </div>
         <p className="text-xs text-muted-foreground" role="status">
@@ -54,13 +57,29 @@ export function LiveTrending() {
               ? "CACHED · AniList"
               : isFetching
                 ? "UPDATING · AniList"
-                : "TRENDING · AniList"}
+                : "TRENDING · Anipulse"}
         </span>
+        {data && data.length > 4 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="live-more"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? "Show less" : "View all"}
+          </Button>
+        )}
       </div>
-      <div className="live-grid" role="region" aria-label="Trending anime" aria-busy={isPending}>
+      <div
+        className="live-grid anime-grid"
+        role="region"
+        aria-label="Trending anime"
+        aria-busy={isPending}
+      >
         {isPending
-          ? Array.from({ length: 8 }, (_, i) => (
-              <div key={i} className="live-card skeleton" aria-hidden="true">
+          ? Array.from({ length: 4 }, (_, i) => (
+              <div key={i} className="live-card anime-card skeleton" aria-hidden="true">
                 <div className="live-skeleton-poster" />
                 <div className="live-card-details">
                   <div className="live-skeleton-title" />
@@ -68,7 +87,7 @@ export function LiveTrending() {
                 </div>
               </div>
             ))
-          : data?.map((m) => {
+          : data?.slice(0, expanded ? data.length : 4).map((m) => {
               const format = m.format?.replaceAll("_", " ").trim();
               const year = m.startDate?.year ?? m.seasonYear;
               const releaseYear =
@@ -80,7 +99,7 @@ export function LiveTrending() {
                   key={m.id}
                   to="/watch/$animeId"
                   params={{ animeId: String(m.idMal) }}
-                  className="live-card"
+                  className="live-card anime-card"
                   aria-label={`Watch ${title}`}
                 >
                   <div className="poster-frame">
@@ -100,10 +119,10 @@ export function LiveTrending() {
                     </span>
                   </div>
                   <div className="live-card-details">
-                    <div className="anime-title live-anime-title">
+                    <div className="anime-title">
                       <span title={title}>{title}</span>
                     </div>
-                    <div className="metadata live-meta">
+                    <div className="metadata anime-card-metadata live-meta">
                       {(format || releaseYear != null) && (
                         <span>{[format, releaseYear].filter(Boolean).join(" ")}</span>
                       )}

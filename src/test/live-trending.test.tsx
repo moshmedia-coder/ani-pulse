@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveTrending } from "@/components/live-trending";
 import { trendingQuery } from "@/lib/anilist";
@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 describe("LiveTrending grid", () => {
-  it("renders wrapped cards with metadata and navigable anime links", async () => {
+  it("keeps a compact initial grid and expands to every navigable trending card", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { gcTime: Infinity } },
     });
@@ -96,11 +96,23 @@ describe("LiveTrending grid", () => {
 
     const trendingRegion = screen.getByRole("region", { name: "Trending anime" });
     expect(trendingRegion).toHaveClass("live-grid");
+    expect(trendingRegion).toHaveClass("anime-grid");
     expect(trendingRegion).not.toHaveAttribute("aria-roledescription", "carousel");
     expect(
       screen.queryByRole("button", { name: /Scroll trending anime (left|right)/ }),
     ).not.toBeInTheDocument();
+    expect(within(trendingRegion).getAllByRole("link")).toHaveLength(4);
+    expect(within(trendingRegion).getByRole("link", { name: "Watch Frieren" })).toHaveClass(
+      "anime-card",
+    );
+    const expandButton = screen.getByRole("button", { name: "View all" });
+    expect(expandButton).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(expandButton);
     expect(within(trendingRegion).getAllByRole("link")).toHaveLength(5);
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     expect(within(trendingRegion).getByRole("link", { name: "Watch Frieren" })).toHaveAttribute(
       "href",
       "/watch/52991",

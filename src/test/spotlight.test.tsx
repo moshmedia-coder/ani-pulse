@@ -249,6 +249,54 @@ describe("homepage spotlight", () => {
     client.clear();
   }, 15000);
 
+  it("uses full-bleed hero artwork as the carousel advances", async () => {
+    const client = createClient();
+    client.setQueryData(trendingQuery().queryKey, [
+      media({
+        id: 940,
+        idMal: 888940,
+        bannerImage: "https://example.test/landscape-banner.jpg",
+        title: { english: "Landscape Spotlight", romaji: "Landscape Spotlight" },
+      }),
+      media({
+        id: 941,
+        idMal: 888941,
+        bannerImage: "https://example.test/portrait-banner.jpg",
+        title: { english: "Portrait Spotlight", romaji: "Portrait Spotlight" },
+      }),
+    ]);
+
+    await renderHome(client);
+
+    const hero = spotlight();
+    await waitFor(() =>
+      expect(hero.getByRole("heading", { level: 1, name: "Landscape Spotlight" })).toBeVisible(),
+    );
+    expect(spotlightElement().querySelector(".hero-backdrop")).not.toBeInTheDocument();
+    expect(hero.getByRole("img", { name: "Landscape Spotlight" })).toHaveClass(
+      "hero-image",
+      "is-active",
+    );
+    expect(hero.getByRole("img", { name: "Landscape Spotlight" })).toHaveAttribute(
+      "src",
+      "https://example.test/landscape-banner.jpg",
+    );
+
+    fireEvent.click(hero.getByRole("button", { name: "Next featured anime" }));
+    await waitFor(() =>
+      expect(hero.getByRole("heading", { level: 1, name: "Portrait Spotlight" })).toBeVisible(),
+    );
+    expect(hero.getByRole("img", { name: "Portrait Spotlight" })).toHaveClass(
+      "hero-image",
+      "is-active",
+    );
+    expect(hero.getByRole("img", { name: "Portrait Spotlight" })).toHaveAttribute(
+      "src",
+      "https://example.test/portrait-banner.jpg",
+    );
+    client.clear();
+  });
+
   it("keeps long titles and synopses inside the featured content", async () => {
     const longTitle =
       "A Very Long Featured Anime Title That Would Otherwise Take Over the Spotlight";

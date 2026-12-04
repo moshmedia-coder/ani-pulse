@@ -9,7 +9,9 @@ import {
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnimeHome } from "@/components/anime-home";
-import { recentEndDateCutoff } from "@/lib/anilist";
+import { animeCatalog } from "@/lib/anime-data";
+import { recentEndDateCutoff, trendingQuery } from "@/lib/anilist";
+import { notifyWatchHistoryChanged, watchedEpisodesStorageKey } from "@/lib/watch-history";
 
 function media(overrides: Record<string, unknown> = {}) {
   return {
@@ -103,6 +105,25 @@ function successfulFetch() {
     format: "MOVIE",
     averageScore: null,
   });
+  const airing = Array.from({ length: 6 }, (_, index) =>
+    media({
+      id: 100 + index,
+      idMal: 1100 + index,
+      title: { english: `Airing Anime ${index + 1}`, romaji: `Airing Anime ${index + 1}` },
+      status: "RELEASING",
+      averageScore: 90 - index,
+    }),
+  );
+  const upcoming = Array.from({ length: 6 }, (_, index) =>
+    media({
+      id: 200 + index,
+      idMal: 1200 + index,
+      title: { english: `Upcoming Anime ${index + 1}`, romaji: `Upcoming Anime ${index + 1}` },
+      status: "NOT_YET_RELEASED",
+      startDate: { year: 2026, month: 8, day: index + 1 },
+      endDate: null,
+    }),
+  );
 
   return vi.fn(async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as {
@@ -129,6 +150,8 @@ function successfulFetch() {
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (body.variables.status === "RELEASING") return pageResponse(airing);
+    if (body.variables.status === "NOT_YET_RELEASED") return pageResponse(upcoming);
     if (body.variables.status === "FINISHED") {
       return pageResponse([old, newer, older]);
     }
@@ -185,11 +208,13 @@ const originalScrollIntoView = Object.getOwnPropertyDescriptor(
   "scrollIntoView",
 );
 
-async function renderHome(fetchMock: ReturnType<typeof vi.fn>) {
-  vi.stubGlobal("fetch", fetchMock);
-  const client = new QueryClient({
+async function renderHome(
+  fetchMock: ReturnType<typeof vi.fn>,
+  client = new QueryClient({
     defaultOptions: { queries: { retryDelay: 0, gcTime: Infinity } },
-  });
+  }),
+) {
+  vi.stubGlobal("fetch", fetchMock);
   const rootRoute = createRootRoute();
   const indexRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -304,6 +329,12 @@ describe("homepage AniList discovery", () => {
     const popularPick = await homepageSection("Popular picks").findByRole("button", {
       name: /Popular AniList Pick/,
     });
+    expect(screen.getByRole("region", { name: "Popular picks" })).toHaveClass(
+      "list-section-medium",
+    );
+    expect(
+      screen.getByRole("region", { name: "Popular anime · new here" }),
+    ).toHaveClass("list-section-medium");
 
     expect(popularPick).toHaveTextContent("Popular AniList Pick");
     expect(within(popularPick).getByText("TV")).toBeVisible();
@@ -312,6 +343,162 @@ describe("homepage AniList discovery", () => {
     expect(within(popularPick).queryByText("Adventure · Fantasy")).not.toBeInTheDocument();
     expect(within(popularPick).queryByText("12")).not.toBeInTheDocument();
   }, 30000);
+
+  it("uses medium sidebar rows while retaining the larger lower-list reference size", async () => {
+    await renderHome(successfulFetch());
+
+    for (const section of ["Top airing", "Upcoming"]) {
+      expect(screen.getByRole("region", { name: section })).toHaveClass("list-section-medium");
+    }
+    for (const section of ["Just finished", "Top movies"]) {
+      expect(screen.getByRole("region", { name: section })).not.toHaveClass(
+        "list-section-medium",
+      );
+    }
+  }, 30000);
+
+  it("shows status-filtered Top Airing and Upcoming panels with five initially visible entries", async () => {
+    const fetchMock = successfulFetch();
+    await renderHome(fetchMock);
+
+    const topAiringElement = screen.getByRole("region", { name: "Top airing" });
+    const upcomingElement = screen.getByRole("region", { name: "Upcoming" });
+    const topAiring = within(topAiringElement);
+    const upcoming = within(upcomingElement);
+    expect(await topAiring.findByRole("button", { name: /Airing Anime 1/ })).toBeVisible();
+    expect(await upcoming.findByRole("button", { name: /Upcoming Anime 1/ })).toBeVisible();
+
+    const rankItems = (section: HTMLElement) =>
+      within(section).getAllByRole("button").filter((button) => button.classList.contains("rank-item"));
+    expect(rankItems(topAiringElement)).toHaveLength(5);
+    expect(rankItems(upcomingElement)).toHaveLength(5);
+    expect(within(rankItems(topAiringElement)[0]!).getByText("Currently airing")).toBeVisible();
+    expect(within(rankItems(upcomingElement)[0]!).getByText("Upcoming")).toBeVisible();
+
+    fireEvent.click(topAiring.getByRole("button", { name: "View more" }));
+    expect(rankItems(topAiringElement)).toHaveLength(6);
+    expect(topAiring.getByRole("button", { name: "Show less" })).toBeVisible();
+
+    const queryBodies = fetchMock.mock.calls.map(
+      (call) =>
+        JSON.parse(String(call[1]?.body)) as {
+          variables: { sort?: string; status?: string | null };
+        },
+    );
+    expect(
+      queryBodies.filter(({ variables }) => variables.status === "RELEASING"),
+    ).toHaveLength(1);
+    expect(
+      queryBodies.some(
+        ({ variables }) =>
+          variables.sort === "START_DATE" && variables.status === "NOT_YET_RELEASED",
+      ),
+    ).toBe(true);
+  }, 30000);
+
+  it("scrolls all genre filters with accessible carousel controls", async () => {
+    await renderHome(successfulFetch());
+
+    expect(screen.queryByText("Explore by genre")).not.toBeInTheDocument();
+    const genreList = screen.getByRole("group", { name: "Filter catalog by genre" });
+    expect(within(genreList).getAllByRole("button")).toHaveLength(12);
+
+    const leftArrow = screen.getByRole("button", { name: "Scroll genres left" });
+    const rightArrow = screen.getByRole("button", { name: "Scroll genres right" });
+    const scrollBy = vi.fn();
+    Object.defineProperties(genreList, {
+      clientWidth: { configurable: true, value: 250 },
+      scrollWidth: { configurable: true, value: 950 },
+      scrollLeft: { configurable: true, writable: true, value: 0 },
+      scrollBy: { configurable: true, value: scrollBy },
+    });
+
+    fireEvent.scroll(genreList);
+    await waitFor(() => {
+      expect(leftArrow).toBeDisabled();
+      expect(rightArrow).toBeEnabled();
+    });
+    fireEvent.click(rightArrow);
+    expect(scrollBy).toHaveBeenCalledWith({ left: 320, behavior: "smooth" });
+
+    Object.defineProperty(genreList, "scrollLeft", {
+      configurable: true,
+      writable: true,
+      value: 700,
+    });
+    fireEvent.scroll(genreList);
+    await waitFor(() => {
+      expect(leftArrow).toBeEnabled();
+      expect(rightArrow).toBeDisabled();
+    });
+  });
+
+  it("shows Continue Watching only for valid history and resumes its highest recorded episode", async () => {
+    sessionStorage.clear();
+    const anime = animeCatalog[0]!;
+    const { client } = await renderHome(successfulFetch());
+
+    expect(screen.queryByRole("heading", { name: "Continue watching" })).not.toBeInTheDocument();
+
+    sessionStorage.setItem(watchedEpisodesStorageKey(anime.id), JSON.stringify([1, 4, 2]));
+    notifyWatchHistoryChanged();
+
+    const continueLink = await screen.findByRole("link", {
+      name: `Continue ${anime.title} at episode 4`,
+    });
+    expect(continueLink).toHaveAttribute("href", `/watch/${anime.id}?ep=4`);
+    expect(within(continueLink).getByText("Resume episode 4")).toBeVisible();
+    expect(continueLink.querySelector("img")).toHaveAttribute("src", anime.image);
+    expect(continueLink).not.toHaveTextContent("%");
+    client.clear();
+  });
+
+  it("uses an already-cached AniList banner for Continue Watching artwork", async () => {
+    sessionStorage.clear();
+    const anime = animeCatalog[0]!;
+    const banner = "https://example.test/frieren-banner.jpg";
+    sessionStorage.setItem(watchedEpisodesStorageKey(anime.id), JSON.stringify([3]));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 0, gcTime: Infinity } },
+    });
+    client.setQueryData(trendingQuery().queryKey, [
+      media({
+        id: 52991,
+        idMal: anime.id,
+        title: { english: anime.title, romaji: anime.title },
+        bannerImage: banner,
+        coverImage: { extraLarge: anime.image, color: null },
+      }),
+    ]);
+
+    await renderHome(successfulFetch(), client);
+
+    const continueLink = await screen.findByRole("link", {
+      name: `Continue ${anime.title} at episode 3`,
+    });
+    expect(continueLink.querySelector("img")).toHaveAttribute("src", banner);
+    client.clear();
+  });
+
+  it("keeps the schedule in the sidebar and separates the lower two-card group from awards", async () => {
+    await renderHome(successfulFetch());
+
+    const schedule = screen.getByRole("region", { name: "Airing schedule" });
+    expect(schedule.parentElement).toHaveClass("sidebar");
+    expect(screen.getAllByRole("region", { name: "Airing schedule" })).toHaveLength(1);
+
+    const featureLists = screen
+      .getByRole("heading", { name: "Just finished" })
+      .closest(".feature-lists");
+    expect(featureLists).toContainElement(
+      screen.getByRole("heading", { name: "Top movies" }).closest("section"),
+    );
+    const awards = screen.getByRole("region", { name: "Anime Awards" });
+    expect(awards.closest(".feature-lists")).toBeNull();
+    expect(featureLists?.compareDocumentPosition(awards) ?? 0).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
 
   it("preserves genre, sort, search, and paginated catalog interactions", async () => {
     const fetchMock = successfulFetch();

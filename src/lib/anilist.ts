@@ -120,7 +120,7 @@ export type AniListSearchResult = Pick<
 >;
 
 export type AniListAnimeSort =
-  "START_DATE_DESC" | "POPULARITY_DESC" | "SCORE_DESC" | "END_DATE_DESC";
+  "START_DATE" | "START_DATE_DESC" | "POPULARITY_DESC" | "SCORE_DESC" | "END_DATE_DESC";
 
 export interface AniListAnimeDiscoveryOptions {
   page?: number;

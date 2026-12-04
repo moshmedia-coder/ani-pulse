@@ -243,12 +243,53 @@ function AnimeCard({
   );
 }
 
+type ContinueWatchingItem = {
+  anime: Anime | SpotlightAnime;
+  episode: number;
+};
+
+function ContinueWatching({ items }: { items: ContinueWatchingItem[] }) {
+  if (items.length === 0) return null;
+
+  return (
+    <section className="continue-watching" aria-labelledby="continue-watching-title">
+      <div className="continue-watching-heading">
+        <h2 id="continue-watching-title">Continue watching</h2>
+      </div>
+      <div className="continue-watching-track" role="region" aria-label="Continue watching anime">
+        {items.map(({ anime, episode }) => (
+          <Link
+            key={anime.id}
+            to="/watch/$animeId"
+            params={{ animeId: String(anime.id) }}
+            search={{ ep: episode }}
+            className="continue-card"
+            aria-label={`Continue ${anime.title} at episode ${episode}`}
+          >
+            <img src={anime.image} alt="" loading="lazy" width={320} height={180} />
+            <span className="continue-card-copy">
+              <span className="continue-title" title={anime.title}>
+                {anime.title}
+              </span>
+              <span className="continue-episode">Resume episode {episode}</span>
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function AnimeList({
   title,
   icon = "arrow",
   items,
   onSelect,
   status,
+  statusLabel,
+  showAnimeStatus = false,
+  initialLimit = 4,
+  cardSize,
   emptyMessage,
   isPending = false,
   isError = false,
@@ -259,6 +300,10 @@ function AnimeList({
   items: (Anime | SpotlightAnime)[];
   onSelect: (anime: Anime | SpotlightAnime) => void;
   status?: string;
+  statusLabel?: string;
+  showAnimeStatus?: boolean;
+  initialLimit?: number;
+  cardSize?: "medium";
   emptyMessage?: string;
   isPending?: boolean;
   isError?: boolean;
@@ -266,7 +311,10 @@ function AnimeList({
 }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <section className="list-section" aria-label={title}>
+    <section
+      className={`list-section${cardSize ? ` list-section-${cardSize}` : ""}`}
+      aria-label={title}
+    >
       <h2 className="section-heading">
         {icon === "flame" ? <Flame /> : <ChevronRight />}
         {title}
@@ -277,32 +325,43 @@ function AnimeList({
             Loading AniList results…
           </p>
         ) : items.length > 0 ? (
-          items.slice(0, expanded ? items.length : 4).map((anime, i) => (
-            <Button
-              key={anime.id}
-              variant="ghost"
-              className="rank-item"
-              onClick={() => onSelect(anime)}
-            >
-              <img
-                src={"poster" in anime ? (anime.poster ?? anime.image) : anime.image}
-                alt=""
-                loading="lazy"
-                width={63}
-                height={90}
-              />
-              <div className="rank-body">
-                <div className="rank-title">
-                  <span className={`status-dot ${status ?? anime.status}`} />
-                  <span className="name">{anime.title}</span>
+          items.slice(0, expanded ? items.length : initialLimit).map((anime, i) => {
+            const itemStatus =
+              statusLabel ??
+              (showAnimeStatus && anime.status
+                ? anime.status
+                    .replaceAll("_", " ")
+                    .toLowerCase()
+                    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+                : null);
+            return (
+              <Button
+                key={anime.id}
+                variant="ghost"
+                className="rank-item"
+                onClick={() => onSelect(anime)}
+              >
+                <img
+                  src={"poster" in anime ? (anime.poster ?? anime.image) : anime.image}
+                  alt=""
+                  loading="lazy"
+                  width={63}
+                  height={90}
+                />
+                <div className="rank-body">
+                  <div className="rank-title">
+                    <span className={`status-dot ${status ?? anime.status}`} aria-hidden="true" />
+                    <span className="name">{anime.title}</span>
+                  </div>
+                  {itemStatus && <span className="rank-status">{itemStatus}</span>}
+                  <Metadata anime={anime} showEpisodes={false} />
                 </div>
-                <Metadata anime={anime} showEpisodes={false} />
-              </div>
-              {icon === "flame" && (
-                <span className="rank-number">{String(i + 1).padStart(2, "0")}</span>
-              )}
-            </Button>
-          ))
+                {icon === "flame" && (
+                  <span className="rank-number">{String(i + 1).padStart(2, "0")}</span>
+                )}
+              </Button>
+            );
+          })
         ) : (
           <p className="detail-query-state" role="status">
             {isError
@@ -321,7 +380,7 @@ function AnimeList({
           Try again
         </Button>
       )}
-      {items.length > 4 && (
+      {items.length > initialLimit && (
         <Button variant="secondary" className="list-more" onClick={() => setExpanded(!expanded)}>
           {expanded ? "Show less" : "View more"}
           <ChevronDown className={expanded ? "rotate-180" : ""} />
@@ -364,7 +423,7 @@ export function AnimeHome() {
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const genreRef = useRef<HTMLDivElement>(null);
-  const [genreEdges, setGenreEdges] = useState({ start: true, end: false, overflow: false });
+  const [genreEdges, setGenreEdges] = useState({ start: true, end: false });
   const selectedMalId =
     selected && Number.isSafeInteger(selected.id) && selected.id > 0 ? selected.id : null;
   const selectedMediaQuery = useQuery({
@@ -530,6 +589,12 @@ export function AnimeHome() {
     enabled: !sessionCatalogMode && catalogSearchReady,
   });
   const popularPicksQuery = useQuery(animeDiscoveryQuery({ sort: "POPULARITY_DESC" }));
+  const topAiringQuery = useQuery(
+    animeDiscoveryQuery({ sort: "POPULARITY_DESC", status: "RELEASING" }),
+  );
+  const upcomingQuery = useQuery(
+    animeDiscoveryQuery({ sort: "START_DATE", status: "NOT_YET_RELEASED" }),
+  );
   const justFinishedQuery = useQuery(
     animeDiscoveryQuery({
       sort: "END_DATE_DESC",
@@ -540,6 +605,51 @@ export function AnimeHome() {
   const topMoviesQuery = useQuery(
     animeDiscoveryQuery({ sort: "SCORE_DESC", format: "MOVIE", scoredOnly: true }),
   );
+  const continueWatchingItems = useMemo(() => {
+    const animeById = new Map<number, Anime | SpotlightAnime>();
+    for (const anime of animeCatalog) animeById.set(anime.id, anime);
+
+    const availableMedia = [
+      ...(catalogDiscoveryQuery.data?.media ?? []),
+      ...(popularPicksQuery.data?.media ?? []),
+      ...(topAiringQuery.data?.media ?? []),
+      ...(upcomingQuery.data?.media ?? []),
+      ...(justFinishedQuery.data?.media ?? []),
+      ...(topMoviesQuery.data?.media ?? []),
+      ...(featuredQuery.data ?? []),
+    ];
+    for (const media of availableMedia) {
+      const anime = toSpotlightAnime(media);
+      if (anime) animeById.set(anime.id, anime);
+    }
+    for (const anime of savedSpotlight) animeById.set(anime.id, anime);
+
+    for (const animeId of watchedAnimeIds) {
+      const cachedMedia = queryClient.getQueryData<AniListMedia>(mediaByMalQuery(animeId).queryKey);
+      const anime = cachedMedia ? toSpotlightAnime(cachedMedia) : null;
+      if (anime) animeById.set(anime.id, anime);
+    }
+
+    return watchedAnimeIds.flatMap((animeId) => {
+      const anime = animeById.get(animeId);
+      const episode = watchedEpisodes[animeId];
+      return anime && typeof episode === "number" && Number.isSafeInteger(episode) && episode > 0
+        ? [{ anime, episode }]
+        : [];
+    });
+  }, [
+    catalogDiscoveryQuery.data,
+    featuredQuery.data,
+    justFinishedQuery.data,
+    popularPicksQuery.data,
+    queryClient,
+    savedSpotlight,
+    topAiringQuery.data,
+    topMoviesQuery.data,
+    upcomingQuery.data,
+    watchedAnimeIds,
+    watchedEpisodes,
+  ]);
   const filtered = useMemo<(Anime | SpotlightAnime)[]>(() => {
     if (sessionCatalogMode) {
       const source: (Anime | SpotlightAnime)[] = [...animeCatalog, ...savedSpotlight];
@@ -652,7 +762,6 @@ export function AnimeHome() {
     setGenreEdges({
       start: el.scrollLeft <= 2,
       end: el.scrollLeft >= max - 2,
-      overflow: max > 2,
     });
   }
   function scrollGenres(dir: number) {
@@ -846,25 +955,25 @@ export function AnimeHome() {
           )}
         </section>
         <div className="genre-bar-wrap">
-          <span className="genre-bar-label">Explore by genre</span>
-          {genreEdges.overflow && (
-            <Button
-              variant="outline"
-              size="icon"
-              className="genre-arrow"
-              aria-label="Scroll genres left"
-              title="Scroll genres left"
-              disabled={genreEdges.start}
-              onClick={() => scrollGenres(-1)}
-            >
-              <ChevronLeft />
-            </Button>
-          )}
+          <Button
+            variant="outline"
+            size="icon"
+            className="genre-arrow"
+            aria-label="Scroll genres left"
+            aria-controls="genre-carousel"
+            title="Scroll genres left"
+            disabled={genreEdges.start}
+            onClick={() => scrollGenres(-1)}
+          >
+            <ChevronLeft />
+          </Button>
           <div
             className="genre-bar"
+            id="genre-carousel"
             ref={genreRef}
             role="group"
             aria-label="Filter catalog by genre"
+            tabIndex={0}
             onScroll={measureGenres}
           >
             {genres.map((g) => (
@@ -882,23 +991,22 @@ export function AnimeHome() {
               </Button>
             ))}
           </div>
-          {genreEdges.overflow && (
-            <Button
-              variant="outline"
-              size="icon"
-              className="genre-arrow"
-              aria-label="Scroll genres right"
-              title="Scroll genres right"
-              disabled={genreEdges.end}
-              onClick={() => scrollGenres(1)}
-            >
-              <ChevronRight />
-            </Button>
-          )}
+          <Button
+            variant="outline"
+            size="icon"
+            className="genre-arrow"
+            aria-label="Scroll genres right"
+            aria-controls="genre-carousel"
+            title="Scroll genres right"
+            disabled={genreEdges.end}
+            onClick={() => scrollGenres(1)}
+          >
+            <ChevronRight />
+          </Button>
         </div>
-        <LiveTrending />
+        <ContinueWatching items={continueWatchingItems} />
         <div className="content-layout">
-          <div>
+          <div className="main-feed">
             <div className="bookmark-banner">
               <div className="bookmark-icon">
                 <Bookmark size={20} />
@@ -1040,13 +1148,81 @@ export function AnimeHome() {
                 </p>
               )}
             </section>
+            <div className="bottom-lists feature-lists">
+              <AnimeList
+                title="Just finished"
+                items={toHomepageAnime(justFinishedQuery.data?.media ?? [])}
+                onSelect={selectAnime}
+                status="finished"
+                statusLabel="Finished"
+                initialLimit={5}
+                isPending={justFinishedQuery.isPending}
+                isError={justFinishedQuery.isError}
+                onRetry={() => void justFinishedQuery.refetch()}
+                emptyMessage="No anime finished in the last 180 days."
+              />
+              <AnimeList
+                title="Top movies"
+                items={toHomepageAnime(
+                  (topMoviesQuery.data?.media ?? []).filter(
+                    (anime) => anime.averageScore != null && anime.averageScore > 0,
+                  ),
+                )}
+                onSelect={selectAnime}
+                initialLimit={5}
+                showAnimeStatus
+                isPending={topMoviesQuery.isPending}
+                isError={topMoviesQuery.isError}
+                onRetry={() => void topMoviesQuery.refetch()}
+                emptyMessage="No scored anime movies are available right now."
+              />
+            </div>
+            <LiveTrending />
+            <AnimeAwards
+              onSelect={(media, image) => {
+                const anime = toSpotlightAnime(media);
+                if (anime) selectAnime({ ...anime, image, poster: image });
+              }}
+            />
+            <div className="bottom-lists community-lists">
+              <VoiceActors />
+              <AnimeVote />
+            </div>
           </div>
           <aside className="sidebar">
+            <AnimeList
+              title="Top airing"
+              items={toHomepageAnime(topAiringQuery.data?.media ?? [])}
+              onSelect={selectAnime}
+              status="airing"
+              statusLabel="Currently airing"
+              initialLimit={5}
+              cardSize="medium"
+              isPending={topAiringQuery.isPending}
+              isError={topAiringQuery.isError}
+              onRetry={() => void topAiringQuery.refetch()}
+              emptyMessage="No currently airing anime are available right now."
+            />
+            <AnimeList
+              title="Upcoming"
+              items={toHomepageAnime(upcomingQuery.data?.media ?? [])}
+              onSelect={selectAnime}
+              status="upcoming"
+              statusLabel="Upcoming"
+              initialLimit={5}
+              cardSize="medium"
+              isPending={upcomingQuery.isPending}
+              isError={upcomingQuery.isError}
+              onRetry={() => void upcomingQuery.refetch()}
+              emptyMessage="No upcoming anime are available right now."
+            />
+            <AiringSchedule />
             <AnimeList
               title="Popular picks"
               icon="flame"
               items={toHomepageAnime(popularPicksQuery.data?.media ?? [])}
               onSelect={selectAnime}
+              cardSize="medium"
               isPending={popularPicksQuery.isPending}
               isError={popularPicksQuery.isError}
               onRetry={() => void popularPicksQuery.refetch()}
@@ -1056,47 +1232,10 @@ export function AnimeHome() {
               title={recommendationTitle}
               items={recommendationItems}
               onSelect={selectAnime}
+              cardSize="medium"
               emptyMessage={recommendationEmptyMessage}
             />
           </aside>
-        </div>
-
-        <div className="bottom-lists">
-          <AnimeList
-            title="Just finished"
-            items={toHomepageAnime(justFinishedQuery.data?.media ?? [])}
-            onSelect={selectAnime}
-            status="finished"
-            isPending={justFinishedQuery.isPending}
-            isError={justFinishedQuery.isError}
-            onRetry={() => void justFinishedQuery.refetch()}
-            emptyMessage="No anime finished in the last 180 days."
-          />
-          <AnimeList
-            title="Top movies"
-            items={toHomepageAnime(
-              (topMoviesQuery.data?.media ?? []).filter(
-                (anime) => anime.averageScore != null && anime.averageScore > 0,
-              ),
-            )}
-            onSelect={selectAnime}
-            isPending={topMoviesQuery.isPending}
-            isError={topMoviesQuery.isError}
-            onRetry={() => void topMoviesQuery.refetch()}
-            emptyMessage="No scored anime movies are available right now."
-          />
-          <AnimeAwards
-            onSelect={(media, image) => {
-              const anime = toSpotlightAnime(media);
-              if (anime) selectAnime({ ...anime, image, poster: image });
-            }}
-          />
-        </div>
-        <div className="bottom-lists community-lists">
-          <AiringSchedule />
-
-          <VoiceActors />
-          <AnimeVote />
         </div>
         <footer className="site-footer">
           <div className="footer-top">
